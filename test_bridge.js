@@ -265,10 +265,13 @@ const ITEMS = {
   APPCREATOR: new Item({ key: "APPCREATOR", itemType: "journalArticle",
     fields: { title: "讲作者的", date: "2015" }, collections: [10],
     creators: [{ creatorType: "author", fieldMode: 1, lastName: "张三" }] }),
-  // 回收站里还在被写的那类：进了回收站，但 dateModified 很近。
+  // 回收站里还在被写的那类：进了回收站，但 dateModified 就在最近。
+  // 用相对当前时间的 UTC 字符串（与 checkTrashWriteback 的 since 同格式），否则写死的
+  // 日期迟早会滑出默认 30 天窗口，让测试在日历翻页那天假红。
   // 它此刻在回收站里 —— 这一点记在下面的 trash 集合里，不从 item.deleted 推。
   TRASHED: new Item({ key: "TRASHED", itemType: "journalArticle", deleted: true,
-    fields: { title: "躺在回收站里", date: "2014" }, dateModified: "2026-09-11 03:00:00" }),
+    fields: { title: "躺在回收站里", date: "2014" },
+    dateModified: new Date(Date.now() - 24 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19) }),
 
   // 附件：标题停在导入器默认值，和标题早已不等于文件名 —— 两种都放进来
   ATT_DEFAULT: new Item({ key: "ATT_DEF1", itemType: "attachment", itemTypeID: 3,
@@ -1057,8 +1060,9 @@ const t = async (name, fn) => {
     const v = man.applications.zotero.strict_min_version || "";
     assert.ok(!v.split(".").some(p => p === "*"), `非法: ${v}`);
   });
-  await t("版本区间覆盖 10.0.2", () => {
-    // 照 XPIDatabase.isCompatibleWith 的语义：分段按数值比
+  await t("版本区间覆盖 Zotero 10.0.2 与 11.0", () => {
+    // 照 XPIDatabase.isCompatibleWith 的语义：分段按数值比（11.* 的 * 段为 0）。
+    // 11.0 是 v1.15 真机验证的版本；把 strict_max 降回 10.x 或写成不含 11 的区间都会让这条变红。
     const cmp = (a, b) => {
       const A = String(a).split("."), B = String(b).split(".");
       for (let i = 0; i < Math.max(A.length, B.length); i++) {
@@ -1067,9 +1071,10 @@ const t = async (name, fn) => {
       }
       return 0;
     };
-    const app = "10.0.2";
-    assert.ok(cmp(app, man.applications.zotero.strict_min_version) >= 0, "太旧");
-    assert.ok(cmp(app, man.applications.zotero.strict_max_version) <= 0, "太新");
+    for (const app of ["10.0.2", "11.0"]) {
+      assert.ok(cmp(app, man.applications.zotero.strict_min_version) >= 0, `${app} 太旧`);
+      assert.ok(cmp(app, man.applications.zotero.strict_max_version) <= 0, `${app} 太新`);
+    }
   });
   await t("没有 theme/langpack_id/dictionaries（否则 type 不是 extension）", () => {
     for (const k of ["theme", "langpack_id", "dictionaries"]) assert.ok(!(k in man), `有 ${k}`);

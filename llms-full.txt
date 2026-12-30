@@ -32,7 +32,7 @@ Zotero's plugin API has no out-of-process channel. Anything the connector API do
 
 | | |
 | --- | --- |
-| Zotero | 7 through 10 (`strict_min_version` `6.999`, `strict_max_version` `10.99.99`); developed and verified on **Zotero 10.0.2** |
+| Zotero | 7 through 11 (`strict_min_version` `6.999`, `strict_max_version` `11.*`); verified on **Zotero 10.0.2 and 11.0**; v1.15 adds Zotero 11 support |
 | Python | 3.8+ for the bundled client; any HTTP client works, the protocol is nine JSON endpoints |
 
 ## Install
@@ -42,6 +42,9 @@ Zotero's plugin API has no out-of-process channel. Anything the connector API do
 3. Select the `.xpi`. Bootstrapped extensions hot-reload, so a restart is usually unnecessary; if the endpoints do not answer, restart Zotero.
 
 Zotero writes a freshly generated token to `<data-dir>/zoterojs-token.txt`, which the client locates automatically. The plugin adds one pane at **Tools → Preferences → JS Bridge**, containing the switches, the token controls, a **Backup now** button, and a self-check. Every switch takes effect immediately, with no restart.
+
+> [!NOTE]
+> **Already installed on Zotero 10 or earlier?** Install **v1.15 or later**. v1.14 declared `strict_max_version` `10.99.99`, so Zotero 11 rejects it as incompatible. v1.15 only raises the supported range and updates the docs: the add-on id, nine endpoints, token format, preference names, and backup location are unchanged. Installing it over an older copy keeps the existing configuration and does not rebuild or migrate your library. Taking a backup from the pane before upgrading is still recommended.
 
 ## Quick start
 
@@ -151,7 +154,7 @@ To remove the plugin completely: uninstall it, then delete the pref `extensions.
 ## Limitations
 
 - **`enrich` does not render PDFs and does not call a vision model.** Zotero exposes no headless PDF renderer (`Zotero.PDFRenderer` does not exist; `Zotero.PDFWorker` has no render method). Pages must be turned into images by an external script, and so must the model call. The endpoint does exactly two local things: decide which attachments need vision, and write back what vision read.
-- **Mutation testing does not yet cover `enrich`.** The 22 mutants in `mutate.py` all predate the endpoint, so a green suite plus 22/22 caught does not mean the newest code is mutation-covered. That endpoint is currently backed by replaying real vision output instead. See [`docs/development.md`](https://raw.githubusercontent.com/Sum-su/zotero-js-bridge/main/docs/development.md).
+- **Mutation testing does not yet cover `enrich`.** None of the 39 mutants in `mutate.py` targets the endpoint, so a green suite plus 39/39 caught does not mean the newest code is mutation-covered. That endpoint is currently backed by replaying real vision output instead. See [`docs/development.md`](https://raw.githubusercontent.com/Sum-su/zotero-js-bridge/main/docs/development.md).
 - **The `debug` log source is empty by default.** This is not a fault: the buffer only fills when `extensions.zotero.debug.store` is set, and Zotero resets that pref to `false` at startup, so it yields one session's output per restart. The `console` source always works.
 - **Read-only mode does not constrain `exec`'s capabilities** beyond refusing to run it — see the security model above.
 
@@ -223,6 +226,8 @@ const call = (fn, ...a) => vm.runInContext(fn, ctx)(...a);
 
 The suite then calls the real `startup`, takes `Zotero.Server.Endpoints` out of the sandbox, and drives the endpoint constructors directly — `new EP["/zoterojs/ping"]().init({ method, headers, searchParams, data })` — asserting on the returned status and body. Internal helpers are driven through the same context (`call("freeBackupPath", …)`). The manifest is read before `startup` and its version is passed in, so a version bump does not make the suite red. The suite exits non-zero if any test fails.
 
+The manifest tests also require the declared compatibility range to accept both Zotero `10.0.2` and `11.0`. This is a packaging guard, not evidence about runtime APIs; the live Zotero 11.0 compatibility audit behind v1.15 is recorded in [`zotero-internals.md`](https://raw.githubusercontent.com/Sum-su/zotero-js-bridge/main/docs/zotero-internals.md). The trash write-back fixture derives its recent `dateModified` from the clock at test startup, so it stays inside the default 30-day window instead of expiring on a later calendar date.
+
 One manifest test asserts that every icon the manifest declares is present and is a PNG of the declared pixel size:
 
 | Manifest key | File | PNG size |
@@ -234,13 +239,13 @@ The check reads bytes 1–3 for the `PNG` signature and the IHDR width and heigh
 
 ## Mutation testing (`mutate.py`)
 
-**Green tests only prove the suite ran.** `mutate.py` reverts 22 individual fixes — one at a time, restoring the file in a `finally` — and checks that the suite turns red for each one. All 22 are currently caught. It is the difference between "the tests pass" and "the tests are watching".
+**Green tests only prove the suite ran.** `mutate.py` reverts 39 individual fixes — one at a time, restoring the file in a `finally` — and checks that the suite turns red for each one. All 39 are currently caught. It is the difference between "the tests pass" and "the tests are watching".
 
-Seventeen mutants edit `addon/bootstrap.js`; five edit `test_bridge.js` itself.
+Thirty-four mutants edit `addon/bootstrap.js`; five edit `test_bridge.js` itself.
 
 | Target | Mutants | Behaviour reverted (examples) |
 | --- | --- | --- |
-| `addon/bootstrap.js` | 17 | `apply`'s collection diff and its parent-side half, dry-run paths, automatic-backup abort, `LIKE` binding, backup naming and rotation, `doctor` default checks, `query` condition validation, pref names, collection-id resolution |
+| `addon/bootstrap.js` | 34 | `apply`'s collection diff and its parent-side half, dry-run paths, automatic-backup abort, `LIKE` binding, backup naming and rotation, `doctor` default checks, `query` condition validation, pref names, collection-id resolution |
 | `test_bridge.js` | 5 | the stubbed SQL guard, and four stub behaviours copied from the real library |
 
 The first of the five reverts the stubbed SQL guard to a looser version (`args !== undefined && …`) that once made the stub accept a query the real Zotero rejects; the remaining four undo behaviours copied into the stub from the real library. The principle: **a guard copied into the stub from the real thing needs its own mutant — otherwise it is a comment, not a check.**
@@ -298,7 +303,7 @@ The test job runs the suite and the mutation pass, because the suite alone is no
 
 ## Versioning
 
-Bump the version on every build: Zotero ignores a reinstall whose version is unchanged. `build.py --bump` accepts only a two-segment version, matching `"(\d+)\.(\d+)"` in `manifest.json` (currently `1.13`). The change from `1.0.11` to `1.12` was a convention change to two-part decimal and was made by hand in `manifest.json`; a three-segment version is rejected rather than bumped, because bumping `1.0.11` to `1.0.12` would break the convention while looking entirely normal. Under the new scheme the second segment is a counter: `1.12 → 1.13 → … → 1.19 → 1.20`, with the carry written `1.20` rather than `1.2`, so the value increases both as a decimal and segment-wise.
+Bump the version on every build: Zotero ignores a reinstall whose version is unchanged. `build.py --bump` accepts only a two-segment version, matching `"(\d+)\.(\d+)"` in `manifest.json` (currently `1.15`). The change from `1.0.11` to `1.12` was a convention change to two-part decimal and was made by hand in `manifest.json`; a three-segment version is rejected rather than bumped, because bumping `1.0.11` to `1.0.12` would break the convention while looking entirely normal. Under the new scheme the second segment is a counter: `1.12 → 1.13 → … → 1.19 → 1.20`, with the carry written `1.20` rather than `1.2`, so the value increases both as a decimal and segment-wise.
 
 ## The `updates.json` hazard
 
@@ -308,7 +313,7 @@ Installed plugins read `updates.json` for update checks: the manifest's `update_
 
 ## Mutation coverage gap
 
-The 22 mutants are a record of fixes that were made, not a per-endpoint coverage matrix. No mutant targets the `enrich` endpoint. A green suite with 22 of 22 mutants caught therefore does not mean the newest code is mutation-covered; `enrich` is currently backed by replaying real vision output instead.
+The 39 mutants are a record of fixes that were made, not a per-endpoint coverage matrix. No mutant targets the `enrich` endpoint. A green suite with 39 of 39 mutants caught therefore does not mean the newest code is mutation-covered; `enrich` is currently backed by replaying real vision output instead.
 
 ## Backup verification (`check_backup.py`)
 
@@ -1743,9 +1748,21 @@ Both are recorded in the code (`addon/bootstrap.js:852-857`), and both were hit 
 
 # Zotero Internals: Platform Traps
 
-A measured reference of the Zotero and Firefox platform traps this project hit while being built — async data APIs in Zotero 10, the misleading `onlyTopLevel` filter, the `LIKE` guard inside Firefox, manifest and endpoint-registration requirements, and preference-pane binding rules — so other Zotero plugin authors do not repeat them.
+A measured reference of the Zotero and Firefox platform traps this project hit while being built — async data APIs in Zotero 10, the misleading `onlyTopLevel` filter, the `LIKE` guard inside Firefox, manifest and endpoint-registration requirements, preference-pane binding rules, and the Zotero 11.0 compatibility check — so other Zotero plugin authors do not repeat them.
 
-Plugin authors are the intended audience, with the maintainers of this project a close second. Every entry here is a behaviour that was measured against a live Zotero 10.0.2 library or read from the platform's shipped source; none of it is inferred from documentation. Each trap is stated as a claim, followed by the evidence that establishes it and the form that works instead.
+Plugin authors are the intended audience, with the maintainers of this project a close second. Every entry here is a behaviour that was measured against a live Zotero 10.0.2 or 11.0 library (the entry says which) or read from the platform's shipped source; none of it is inferred from documentation. Each trap is stated as a claim, followed by the evidence that establishes it and the form that works instead.
+
+## Zotero 11.0 (v1.15): compatibility measured, not assumed
+
+Zotero 11.0 is covered from v1.15. The runtime implementation did not need an API rewrite: the v1.14 `bootstrap.js` was exercised against a live Zotero 11.0 process using a disposable profile and a synthetic library, with only the installed copy's `strict_max_version` temporarily widened to `11.*`. That run is the evidence for the declaration that now ships:
+
+- **Loading was gated by manifest metadata.** `Zotero.version` reports `11.0`; a build with the same bootstrap, preferences pane, and endpoints loads when the manifest allows `11.*`. v1.15 changes `strict_max_version` from `10.99.99` to `11.*` in both the manifest and update record, and leaves the add-on id and `strict_min_version` `6.999` alone.
+- **Read paths stayed compatible.** `ping` reports all nine endpoints and the live version; `exec` still supports top-level `await`/`return` and sees `IOUtils`, `PathUtils`, and `OS` as globals. `query` (including date conditions), `doctor` (including orphan storage, broken linked files, and trash write-back), and both `logs` sources returned the expected shape. Existing `Zotero.JSBridge` pane methods were present; `refreshTokenView`, `rewriteTokenFile`, and `selfCheck` ran successfully against a fake document, with the version line reading `Zotero 11.0`.
+- **The write paths still enforce their guards and complete.** With automatic backup enabled only in the disposable profile, `merge` used Zotero 11's merge module and produced its pre-write backup; `apply` changed fields, item type, creators, collections, and parenting through `saveTx`, and reported collection loss/gain correctly; tag renames updated both names and automatic-to-manual status; `enrich` read an image-only PDF through `PDFWorker.getFullText`, gated findings by page kind, appended empty fields only, and reported conflicts without writing. A real `storage` quarantine/restore round-trip preserved the orphan file and its manifest, and `relocate` repaired a broken linked attachment after the two write gates were satisfied.
+- **Backups remain usable on 11.0.** `VACUUM INTO`, backup naming/rotation, and the pane's `backupNow` worked; the generated SQLite files passed `check_backup.py`. A separate disposable-library acceptance run passed 74 functional checks against the real HTTP server, plus the token/self-check pane checks. This was a development audit, not a new in-repo integration suite: the committed CI suite still runs against the Node stub and does not launch Zotero.
+- **One platform detail when calling `storage` on Windows:** Gecko's `IOUtils`/`PathUtils` expect native backslashes. Passing a forward-slash external directory directly produced `NS_ERROR_FILE_UNRECOGNIZED_PATH` (`HTTP 400`); the normalized Windows path completed the relocation and cleared the broken-file report. Normalize paths at the caller (for example with `os.path.normpath` in Python).
+
+The compatibility change is deliberately narrow: plugin id, token handling, preference names, endpoint contracts, default dry-run behavior, and backup location are unchanged. Installed copies keep their configuration when v1.15 is installed over an earlier release; no library migration is performed.
 
 ## Zotero 10's data APIs are async
 
@@ -1917,7 +1934,7 @@ Zotero 的插件 API **没有进程外通道**。凡是连接器 API 覆盖不�
 
 | | |
 | --- | --- |
-| Zotero | 7 到 10（`strict_min_version` `6.999`，`strict_max_version` `10.99.99`）；开发与验证均在 **Zotero 10.0.2** 上完成 |
+| Zotero | 7 到 11（`strict_min_version` `6.999`，`strict_max_version` `11.*`）；**Zotero 10.0.2 与 11.0** 均经真机验证；从 v1.15 起支持 Zotero 11 |
 | Python | 3.8+（只为自带的客户端；协议本身是九个 JSON 端点，任何 HTTP 客户端都能用） |
 
 ## 安装
@@ -1927,6 +1944,9 @@ Zotero 的插件 API **没有进程外通道**。凡是连接器 API 覆盖不�
 3. 选中那个 `.xpi`。引导式扩展会热重载，通常不用重启；若端点没响应，重启一次 Zotero。
 
 Zotero 会生成一个新 token 写到 `<数据目录>/zoterojs-token.txt`，客户端自己会找。插件在 **工具 → 首选项 → JS Bridge** 加一个面板，里面有开关、token 操作、**立即备份**按钮和自检。**改动立即生效，不用重启。**
+
+> [!NOTE]
+> **已经在 Zotero 10 或更早版本装过？** 请安装 **v1.15 或更新版本**；旧版 v1.14 的兼容上限是 `10.99.99`，在 Zotero 11 上会被判为不兼容。v1.15 只放宽版本上限并更新文档，插件 id、九个端点、token 格式、pref 名和备份位置都没变，覆盖安装后原有配置继续沿用，不会重建或迁移文献库。升级前仍建议先在面板点一次 **立即备份**。
 
 ## 快速上手
 
@@ -2035,7 +2055,7 @@ zjs.backup()
 ## 已知限制
 
 - **`enrich` 不渲染 PDF，也不调视觉模型。** Zotero 没有暴露无头 PDF 渲染器（`Zotero.PDFRenderer` 不存在，`Zotero.PDFWorker` 也没有 render 方法）。整页转图片要靠外部脚本，调模型同样在外部。端点只做两件本地事：**判断哪些附件需要视觉**，和**把视觉读到的写回去**。
-- **变异验证还没有覆盖 `enrich`。** `mutate.py` 里那 22 个变异体都早于这个端点，所以「测试全绿 + 22/22 全抓」并不等于最新代码也被变异验证盖住了。它目前靠重放真实视觉输出来背书。见 [`docs/development.md`](https://raw.githubusercontent.com/Sum-su/zotero-js-bridge/main/docs/development.md)。
+- **变异验证还没有覆盖 `enrich`。** `mutate.py` 里的 39 个变异体没有一个以这个端点为靶子，所以「测试全绿 + 39/39 全抓」并不等于最新代码也被变异验证盖住了。它目前靠重放真实视觉输出来背书。见 [`docs/development.md`](https://raw.githubusercontent.com/Sum-su/zotero-js-bridge/main/docs/development.md)。
 - **`debug` 日志源默认是空的。** 这不是坏了：它只在 `extensions.zotero.debug.store` 打开时才记录，而 Zotero 启动读完就把该 pref 设回 `false`，所以每次重启只能拿到一个会话的输出。`console` 源则永远有货。
 - **只读模式对 `exec` 除了「拒绝执行」之外没有任何约束**——理由见上面的安全模型。
 

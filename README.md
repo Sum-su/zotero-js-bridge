@@ -20,7 +20,7 @@ Zotero's plugin API has no out-of-process channel. Anything the connector API do
 
 | | |
 | --- | --- |
-| Zotero | 7 through 10 (`strict_min_version` `6.999`, `strict_max_version` `10.99.99`); developed and verified on **Zotero 10.0.2** |
+| Zotero | 7 through 11 (`strict_min_version` `6.999`, `strict_max_version` `11.*`); verified on **Zotero 10.0.2 and 11.0**; v1.15 adds Zotero 11 support |
 | Python | 3.8+ for the bundled client; any HTTP client works, the protocol is nine JSON endpoints |
 
 ## Install
@@ -30,6 +30,9 @@ Zotero's plugin API has no out-of-process channel. Anything the connector API do
 3. Select the `.xpi`. Bootstrapped extensions hot-reload, so a restart is usually unnecessary; if the endpoints do not answer, restart Zotero.
 
 Zotero writes a freshly generated token to `<data-dir>/zoterojs-token.txt`, which the client locates automatically. The plugin adds one pane at **Tools → Preferences → JS Bridge**, containing the switches, the token controls, a **Backup now** button, and a self-check. Every switch takes effect immediately, with no restart.
+
+> [!NOTE]
+> **Already installed on Zotero 10 or earlier?** Install **v1.15 or later**. v1.14 declared `strict_max_version` `10.99.99`, so Zotero 11 rejects it as incompatible. v1.15 only raises the supported range and updates the docs: the add-on id, nine endpoints, token format, preference names, and backup location are unchanged. Installing it over an older copy keeps the existing configuration and does not rebuild or migrate your library. Taking a backup from the pane before upgrading is still recommended.
 
 ## Quick start
 
@@ -139,7 +142,7 @@ To remove the plugin completely: uninstall it, then delete the pref `extensions.
 ## Limitations
 
 - **`enrich` does not render PDFs and does not call a vision model.** Zotero exposes no headless PDF renderer (`Zotero.PDFRenderer` does not exist; `Zotero.PDFWorker` has no render method). Pages must be turned into images by an external script, and so must the model call. The endpoint does exactly two local things: decide which attachments need vision, and write back what vision read.
-- **Mutation testing does not yet cover `enrich`.** The 22 mutants in `mutate.py` all predate the endpoint, so a green suite plus 22/22 caught does not mean the newest code is mutation-covered. That endpoint is currently backed by replaying real vision output instead. See [`docs/development.md`](docs/development.md).
+- **Mutation testing does not yet cover `enrich`.** None of the 39 mutants in `mutate.py` targets the endpoint, so a green suite plus 39/39 caught does not mean the newest code is mutation-covered. That endpoint is currently backed by replaying real vision output instead. See [`docs/development.md`](docs/development.md).
 - **The `debug` log source is empty by default.** This is not a fault: the buffer only fills when `extensions.zotero.debug.store` is set, and Zotero resets that pref to `false` at startup, so it yields one session's output per restart. The `console` source always works.
 - **Read-only mode does not constrain `exec`'s capabilities** beyond refusing to run it — see the security model above.
 

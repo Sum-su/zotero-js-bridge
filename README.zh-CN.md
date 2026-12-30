@@ -20,7 +20,7 @@ Zotero 的插件 API **没有进程外通道**。凡是连接器 API 覆盖不�
 
 | | |
 | --- | --- |
-| Zotero | 7 到 10（`strict_min_version` `6.999`，`strict_max_version` `10.99.99`）；开发与验证均在 **Zotero 10.0.2** 上完成 |
+| Zotero | 7 到 11（`strict_min_version` `6.999`，`strict_max_version` `11.*`）；**Zotero 10.0.2 与 11.0** 均经真机验证；从 v1.15 起支持 Zotero 11 |
 | Python | 3.8+（只为自带的客户端；协议本身是九个 JSON 端点，任何 HTTP 客户端都能用） |
 
 ## 安装
@@ -30,6 +30,9 @@ Zotero 的插件 API **没有进程外通道**。凡是连接器 API 覆盖不�
 3. 选中那个 `.xpi`。引导式扩展会热重载，通常不用重启；若端点没响应，重启一次 Zotero。
 
 Zotero 会生成一个新 token 写到 `<数据目录>/zoterojs-token.txt`，客户端自己会找。插件在 **工具 → 首选项 → JS Bridge** 加一个面板，里面有开关、token 操作、**立即备份**按钮和自检。**改动立即生效，不用重启。**
+
+> [!NOTE]
+> **已经在 Zotero 10 或更早版本装过？** 请安装 **v1.15 或更新版本**；旧版 v1.14 的兼容上限是 `10.99.99`，在 Zotero 11 上会被判为不兼容。v1.15 只放宽版本上限并更新文档，插件 id、九个端点、token 格式、pref 名和备份位置都没变，覆盖安装后原有配置继续沿用，不会重建或迁移文献库。升级前仍建议先在面板点一次 **立即备份**。
 
 ## 快速上手
 
@@ -138,7 +141,7 @@ zjs.backup()
 ## 已知限制
 
 - **`enrich` 不渲染 PDF，也不调视觉模型。** Zotero 没有暴露无头 PDF 渲染器（`Zotero.PDFRenderer` 不存在，`Zotero.PDFWorker` 也没有 render 方法）。整页转图片要靠外部脚本，调模型同样在外部。端点只做两件本地事：**判断哪些附件需要视觉**，和**把视觉读到的写回去**。
-- **变异验证还没有覆盖 `enrich`。** `mutate.py` 里那 22 个变异体都早于这个端点，所以「测试全绿 + 22/22 全抓」并不等于最新代码也被变异验证盖住了。它目前靠重放真实视觉输出来背书。见 [`docs/development.md`](docs/development.md)。
+- **变异验证还没有覆盖 `enrich`。** `mutate.py` 里的 39 个变异体没有一个以这个端点为靶子，所以「测试全绿 + 39/39 全抓」并不等于最新代码也被变异验证盖住了。它目前靠重放真实视觉输出来背书。见 [`docs/development.md`](docs/development.md)。
 - **`debug` 日志源默认是空的。** 这不是坏了：它只在 `extensions.zotero.debug.store` 打开时才记录，而 Zotero 启动读完就把该 pref 设回 `false`，所以每次重启只能拿到一个会话的输出。`console` 源则永远有货。
 - **只读模式对 `exec` 除了「拒绝执行」之外没有任何约束**——理由见上面的安全模型。
 

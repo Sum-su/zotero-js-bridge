@@ -28,6 +28,8 @@ const call = (fn, ...a) => vm.runInContext(fn, ctx)(...a);
 
 The suite then calls the real `startup`, takes `Zotero.Server.Endpoints` out of the sandbox, and drives the endpoint constructors directly — `new EP["/zoterojs/ping"]().init({ method, headers, searchParams, data })` — asserting on the returned status and body. Internal helpers are driven through the same context (`call("freeBackupPath", …)`). The manifest is read before `startup` and its version is passed in, so a version bump does not make the suite red. The suite exits non-zero if any test fails.
 
+The manifest tests also require the declared compatibility range to accept both Zotero `10.0.2` and `11.0`. This is a packaging guard, not evidence about runtime APIs; the live Zotero 11.0 compatibility audit behind v1.15 is recorded in [`zotero-internals.md`](zotero-internals.md). The trash write-back fixture derives its recent `dateModified` from the clock at test startup, so it stays inside the default 30-day window instead of expiring on a later calendar date.
+
 One manifest test asserts that every icon the manifest declares is present and is a PNG of the declared pixel size:
 
 | Manifest key | File | PNG size |
@@ -39,13 +41,13 @@ The check reads bytes 1–3 for the `PNG` signature and the IHDR width and heigh
 
 ## Mutation testing (`mutate.py`)
 
-**Green tests only prove the suite ran.** `mutate.py` reverts 22 individual fixes — one at a time, restoring the file in a `finally` — and checks that the suite turns red for each one. All 22 are currently caught. It is the difference between "the tests pass" and "the tests are watching".
+**Green tests only prove the suite ran.** `mutate.py` reverts 39 individual fixes — one at a time, restoring the file in a `finally` — and checks that the suite turns red for each one. All 39 are currently caught. It is the difference between "the tests pass" and "the tests are watching".
 
-Seventeen mutants edit `addon/bootstrap.js`; five edit `test_bridge.js` itself.
+Thirty-four mutants edit `addon/bootstrap.js`; five edit `test_bridge.js` itself.
 
 | Target | Mutants | Behaviour reverted (examples) |
 | --- | --- | --- |
-| `addon/bootstrap.js` | 17 | `apply`'s collection diff and its parent-side half, dry-run paths, automatic-backup abort, `LIKE` binding, backup naming and rotation, `doctor` default checks, `query` condition validation, pref names, collection-id resolution |
+| `addon/bootstrap.js` | 34 | `apply`'s collection diff and its parent-side half, dry-run paths, automatic-backup abort, `LIKE` binding, backup naming and rotation, `doctor` default checks, `query` condition validation, pref names, collection-id resolution |
 | `test_bridge.js` | 5 | the stubbed SQL guard, and four stub behaviours copied from the real library |
 
 The first of the five reverts the stubbed SQL guard to a looser version (`args !== undefined && …`) that once made the stub accept a query the real Zotero rejects; the remaining four undo behaviours copied into the stub from the real library. The principle: **a guard copied into the stub from the real thing needs its own mutant — otherwise it is a comment, not a check.**
@@ -103,7 +105,7 @@ The test job runs the suite and the mutation pass, because the suite alone is no
 
 ## Versioning
 
-Bump the version on every build: Zotero ignores a reinstall whose version is unchanged. `build.py --bump` accepts only a two-segment version, matching `"(\d+)\.(\d+)"` in `manifest.json` (currently `1.13`). The change from `1.0.11` to `1.12` was a convention change to two-part decimal and was made by hand in `manifest.json`; a three-segment version is rejected rather than bumped, because bumping `1.0.11` to `1.0.12` would break the convention while looking entirely normal. Under the new scheme the second segment is a counter: `1.12 → 1.13 → … → 1.19 → 1.20`, with the carry written `1.20` rather than `1.2`, so the value increases both as a decimal and segment-wise.
+Bump the version on every build: Zotero ignores a reinstall whose version is unchanged. `build.py --bump` accepts only a two-segment version, matching `"(\d+)\.(\d+)"` in `manifest.json` (currently `1.15`). The change from `1.0.11` to `1.12` was a convention change to two-part decimal and was made by hand in `manifest.json`; a three-segment version is rejected rather than bumped, because bumping `1.0.11` to `1.0.12` would break the convention while looking entirely normal. Under the new scheme the second segment is a counter: `1.12 → 1.13 → … → 1.19 → 1.20`, with the carry written `1.20` rather than `1.2`, so the value increases both as a decimal and segment-wise.
 
 ## The `updates.json` hazard
 
@@ -113,7 +115,7 @@ Installed plugins read `updates.json` for update checks: the manifest's `update_
 
 ## Mutation coverage gap
 
-The 22 mutants are a record of fixes that were made, not a per-endpoint coverage matrix. No mutant targets the `enrich` endpoint. A green suite with 22 of 22 mutants caught therefore does not mean the newest code is mutation-covered; `enrich` is currently backed by replaying real vision output instead.
+The 39 mutants are a record of fixes that were made, not a per-endpoint coverage matrix. No mutant targets the `enrich` endpoint. A green suite with 39 of 39 mutants caught therefore does not mean the newest code is mutation-covered; `enrich` is currently backed by replaying real vision output instead.
 
 ## Backup verification (`check_backup.py`)
 
